@@ -1,0 +1,41 @@
+
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - echo "Logging in to Amazon ECR..."
+      - aws --version
+      - echo "Checking AWS identity..."
+      - aws sts get-caller-identity
+      - echo "Checking ECR repository..."
+      - aws ecr describe-repositories --repository-names spring-demo-ecr --region ap-southeast-2
+      - echo "Authenticating Docker with ECR..."
+      - aws ecr get-login-password --region ap-southeast-2 | docker login --username AWS --password-stdin 457765143346.dkr.ecr.ap-southeast-2.amazonaws.com
+      - export REPOSITORY_URI=457765143346.dkr.ecr.ap-southeast-2.amazonaws.com/spring-demo-ecr
+      - export IMAGE_TAG=build-$(echo $CODEBUILD_BUILD_ID | awk -F":" '{print $2}')
+
+  build:
+    commands:
+      - echo "Build started on $(date)"
+      - echo "Building Spring Boot application..."
+      - mvn clean package
+      - echo "Building Docker image..."
+      - docker build -t $REPOSITORY_URI:latest .
+      - docker tag $REPOSITORY_URI:latest $REPOSITORY_URI:$IMAGE_TAG
+
+  post_build:
+    commands:
+      - echo "Build completed on $(date)"
+      - echo "Pushing Docker images to ECR..."
+      - docker push $REPOSITORY_URI:latest
+      - docker push $REPOSITORY_URI:$IMAGE_TAG
+      - export DOCKER_CONTAINER_NAME=spring-demo-ecr
+      - printf '[{"name":"%s","imageUri":"%s"}]' "$DOCKER_CONTAINER_NAME" "$REPOSITORY_URI:$IMAGE_TAG" > imagedefinitions.json
+      - echo "Generated image definitions:"
+      - cat imagedefinitions.json
+
+artifacts:
+  files:
+    - imagedefinitions.json
+    - target/springboot-aws-deploy.jar
